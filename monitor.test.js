@@ -19,7 +19,7 @@ beforeEach(() => {
   messages = [];
   globalThis.fetch = async (target, options) => {
     if (options.method !== "POST") {
-      const status = answers[target] ?? 200;
+      const status = String(target).startsWith(webhookURL) ? discordStatus : answers[target] ?? 200;
       if (status === "timeout") throw new DOMException("timed out", "TimeoutError");
       return new Response(null, { status });
     }
@@ -150,6 +150,17 @@ test("an outage that was due before checks went missing keeps its start", async 
   discordStatus = 200;
   await check(10);
   assert.match(messages.at(-1), /has been down for 9 minutes/);
+});
+
+test("a webhook deleted while nothing is down counts as broken", async () => {
+  await start();
+  discordStatus = 404;
+  await assert.rejects(check(1), /HTTP 404/);
+  assert.equal(await isAlerting(storage, minute), false);
+  discordStatus = 200;
+  await check(2);
+  assert.equal(await isAlerting(storage, 2 * minute), true);
+  assert.deepEqual(messages, []);
 });
 
 test("nothing is sent when the state can't be saved", async () => {

@@ -27,25 +27,27 @@ async function failure(url) {
   }
 }
 
-async function post(webhookURL, content) {
+/** Posts the lines as one message. Without any, only asks Discord whether the webhook still exists. */
+async function post(webhookURL, lines) {
   const url = new URL(webhookURL);
-  // Without it, Discord can accept a message it then doesn't save.
-  url.searchParams.set("wait", "true");
+  const options = { signal: AbortSignal.timeout(timeout) };
+  if (lines.length > 0) {
+    // Without it, Discord can accept a message it then doesn't save.
+    url.searchParams.set("wait", "true");
+    options.method = "POST";
+    options.headers = { "content-type": "application/json" };
+    options.body = JSON.stringify({ content: lines.join("\n"), allowed_mentions: { parse: [] } });
+  }
   let status;
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
-      signal: AbortSignal.timeout(timeout),
-    });
+    const response = await fetch(url, options);
     if (response.ok) return;
     status = `HTTP ${response.status}`;
   } catch {
     // The error can contain the webhook URL, which is a secret.
     status = "no answer";
   }
-  throw new Error(`Discord did not take the alert (${status}). Check DISCORD_ALERT_WEBHOOK_URL.`);
+  throw new Error(`Outage alerts can't reach Discord (${status}). Check DISCORD_ALERT_WEBHOOK_URL.`);
 }
 
 /** Identifies the webhook without storing its secret. */
@@ -112,20 +114,18 @@ export async function checkBackends(storage, webhookURL, now) {
     }
   }
 
-  if (lines.length > 0) {
-    try {
-      await post(webhookURL, lines.join("\n"));
-    } catch (error) {
-      await storage.put({ isDelivering: false });
-      throw error;
-    }
+  try {
+    await post(webhookURL, lines);
+  } catch (error) {
+    await storage.put({ isDelivering: false });
+    throw error;
   }
   current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
   for (const outage of reported) outage.isAnnounced = true;
   await storage.put({ outages: current, isDelivering: true, provenWebhook: webhook });
 }
 
-/** Whether the last check ran recently and Discord took its messages. */
+/** Whether the last check ran recently and reached Discord. */
 export async function isAlerting(storage, now) {
   const [checkedAt, isDelivering] = await Promise.all([storage.get("checkedAt"), storage.get("isDelivering")]);
   return isDelivering === true && now - checkedAt < alertDelay;

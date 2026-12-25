@@ -3,7 +3,7 @@
 A Cloudflare Worker with two jobs:
 
 - The page shows whether AI Transcribe works, and whether outage alerts do.
-- Every minute it asks each backend in [`monitor.js`](monitor.js) for `/api/health`. When one stays down for five minutes, it posts to Discord once, and once more when that backend is back. If Discord doesn't take a message, the next check sends it again.
+- Every minute it asks each backend in [`monitor.js`](monitor.js) for `/api/health`. When one stays down for five minutes, it posts to Discord once, and once more when that backend is back. If Discord doesn't take a message, the next check sends it again. Without news, a check only asks Discord whether the webhook still exists.
 
 ## Deploy
 
