@@ -12,6 +12,8 @@ A Cloudflare Worker with two jobs:
 3. Run `npx wrangler deploy`.
 4. Within two minutes, Discord shows "Outage alerts are on". If it doesn't, the page lists outage alerts as down, and the Worker's cron events in Cloudflare show why.
 
+To change the webhook, repeat steps 1 and 2. The new channel then gets the same message.
+
 ## Test
 
 `node --test` runs the tests without Cloudflare or Discord.

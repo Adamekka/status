@@ -170,6 +170,23 @@ test("more news than one message holds is split", async () => {
   assert.equal(messages.join("\n").match(/was down/g).length, 40);
 });
 
+test("a changed webhook proves again that alerts arrive", async () => {
+  await start();
+  const changedURL = "https://discord.com/api/webhooks/2/other-token";
+  const realPost = globalThis.fetch;
+  globalThis.fetch = (target, options) =>
+    realPost(String(target).startsWith(changedURL) ? `${webhookURL}?wait=true` : target, options);
+  discordStatus = 404;
+  await assert.rejects(checkBackends(storage, changedURL, minute));
+  assert.equal(await isAlerting(storage, minute), false);
+  discordStatus = 200;
+  await checkBackends(storage, changedURL, 2 * minute);
+  await checkBackends(storage, changedURL, 3 * minute);
+  assert.equal(messages.length, 2);
+  assert.match(messages[1], /^Outage alerts are on/);
+  assert.equal(await isAlerting(storage, 3 * minute), true);
+});
+
 test("alerts count as broken once checks stop", async () => {
   assert.equal(await isAlerting(storage, 0), false);
   await start();

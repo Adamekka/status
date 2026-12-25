@@ -48,6 +48,12 @@ async function post(webhookURL, content) {
   throw new Error(`Discord did not take the alert (${status}). Check DISCORD_ALERT_WEBHOOK_URL.`);
 }
 
+/** Identifies the webhook without storing its secret. */
+async function fingerprint(webhookURL) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(webhookURL));
+  return new Uint8Array(digest).toHex();
+}
+
 /** What Discord still has to hear about an outage, or null. */
 function notice({ name, url, reason, since, lastFailureAt, endedAt, isAnnounced }, now) {
   const minutes = (end) => Math.round((end - since) / 60_000);
@@ -90,8 +96,9 @@ export async function checkBackends(storage, webhookURL, now) {
   await storage.put({ outages: current, checkedAt: now });
 
   const lines = [];
-  // The first message proves that alerts arrive, before anyone depends on them.
-  if (!(await storage.get("isIntroduced"))) {
+  // The first message through a webhook proves that alerts arrive, before anyone depends on them.
+  const webhook = await fingerprint(webhookURL);
+  if ((await storage.get("provenWebhook")) !== webhook) {
     lines.push(`Outage alerts are on for ${backends.length} backends. This message only shows that they arrive.`);
   }
   const reported = new Set();
@@ -114,7 +121,7 @@ export async function checkBackends(storage, webhookURL, now) {
   }
   current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
   for (const outage of reported) outage.isAnnounced = true;
-  await storage.put({ outages: current, isDelivering: true, isIntroduced: true });
+  await storage.put({ outages: current, isDelivering: true, provenWebhook: webhook });
 }
 
 /** Whether the last check ran recently and Discord took its messages. */
