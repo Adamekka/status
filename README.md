@@ -22,3 +22,5 @@ To change the webhook, repeat steps 1 and 2. The new channel then gets the same 
 
 - If the Worker itself stops, nothing reports it. The page then shows outage alerts as down, or doesn't load.
 - Cloudflare runs six requests at a time. If the first six checks all wait for their 10-second limit, the other two count as "no answer" without being sent. That needs most backends to hang at once.
+- If two checks ever overlapped, both could post the same news. A check ends within about 20 seconds and the next one starts a minute later.
+- Outages that ended stay stored until Discord takes them. Only thousands of them, all while the webhook is broken, would no longer fit. The page shows outage alerts as down the whole time.
