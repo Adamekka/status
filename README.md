@@ -18,6 +18,7 @@ To change the webhook, repeat steps 1 and 2. The new channel then gets the same 
 
 `node --test` runs the tests without Cloudflare or Discord.
 
-## Known gap
+## Known gaps
 
-If the Worker itself stops, nothing reports it. The page then shows outage alerts as down, or doesn't load.
+- If the Worker itself stops, nothing reports it. The page then shows outage alerts as down, or doesn't load.
+- Cloudflare runs six requests at a time. If the first six checks all wait for their 10-second limit, the other two count as "no answer" without being sent. That needs most backends to hang at once.
