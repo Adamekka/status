@@ -1,11 +1,34 @@
+import { DurableObject } from "cloudflare:workers";
+import { checkBackends, isAlerting } from "./monitor.js";
+
 const environments = [
   ["Production", "https://aitranscribe.adamekka.com/api/"],
   ["Staging", "https://aitranscribe-staging.adamekka.com/api/"],
 ];
 const checks = [["health", "Readiness"], ["live", "Liveness"]];
 
+/** Keeps which outages Discord knows about. A Worker has no memory between checks. */
+export class HealthMonitor extends DurableObject {
+  async check() {
+    await checkBackends(this.ctx.storage, this.env.DISCORD_ALERT_WEBHOOK_URL, Date.now());
+  }
+
+  async isAlerting() {
+    return isAlerting(this.ctx.storage, Date.now());
+  }
+}
+
+const monitor = (env) => env.HEALTH_MONITOR.get(env.HEALTH_MONITOR.idFromName("health"));
+
 export default {
-  async fetch() {
+  // Cloudflare lists a check that throws as a failed cron event.
+  async scheduled(_, env) {
+    await monitor(env).check();
+  },
+
+  async fetch(_, env) {
+    // Discord can't say that its own alerts stopped, so the page does.
+    const alerting = await monitor(env).isAlerting().catch(() => false);
     const results = await Promise.all(environments.flatMap(([, base]) =>
       checks.map(async ([path]) => {
         try {
@@ -20,7 +43,8 @@ export default {
       <section><h2>${environment}</h2>${checks.map(([, name], offset) => {
       const ok = results[index * 2 + offset];
       return `<div><span>${name}</span><span class="state ${ok ? "up" : "down"}"><i></i>${ok ? "Operational" : "Down"}</span></div>`;
-    }).join("")}</section>`).join("");
+    }).join("")}</section>`).join("") + `
+      <section><h2>Monitoring</h2><div><span>Outage alerts</span><span class="state ${alerting ? "up" : "down"}"><i></i>${alerting ? "Operational" : "Down"}</span></div></section>`;
 
     return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="30"><title>AI Transcribe Status</title>

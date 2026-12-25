@@ -1,5 +1,11 @@
 {
   "name": "status",
   "main": "src.js",
-  "compatibility_date": "2026-07-24"
+  "compatibility_date": "2026-07-24",
+  // Checks the backends every minute.
+  "triggers": { "crons": ["* * * * *"] },
+  // The deployment fails until this secret is set.
+  "secrets": { "required": ["DISCORD_ALERT_WEBHOOK_URL"] },
+  "durable_objects": { "bindings": [{ "name": "HEALTH_MONITOR", "class_name": "HealthMonitor" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HealthMonitor"] }]
 }
