@@ -142,6 +142,16 @@ test("failures with missing checks in between aren't one outage", async () => {
   assert.match(messages[0], /has been down for 5 minutes/);
 });
 
+test("an outage that was due before checks went missing keeps its start", async () => {
+  await start();
+  discordStatus = 500;
+  answers[url] = 500;
+  for (let minutes = 1; minutes <= 6; minutes += 1) await check(minutes).catch(() => {});
+  discordStatus = 200;
+  await check(10);
+  assert.match(messages.at(-1), /has been down for 9 minutes/);
+});
+
 test("nothing is sent when the state can't be saved", async () => {
   await start();
   await fail(1, 5);

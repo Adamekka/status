@@ -85,8 +85,9 @@ export async function checkBackends(storage, webhookURL, now) {
     } else if (!outage) {
       outages.push({ name, url, reason, since: now, lastFailureAt: now, endedAt: null, isAnnounced: false });
     } else {
-      // Nobody knows what happened while checks were missing, so an outage nobody heard about starts over.
-      if (!outage.isAnnounced && now - outage.lastFailureAt > longestCheckGap) outage.since = now;
+      // Nobody knows what happened while checks were missing, so an outage that was still short starts over.
+      const isShort = outage.lastFailureAt - outage.since < alertDelay;
+      if (isShort && now - outage.lastFailureAt > longestCheckGap) outage.since = now;
       Object.assign(outage, { reason, lastFailureAt: now });
     }
   });
