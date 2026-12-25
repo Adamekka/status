@@ -1,6 +1,10 @@
 /** How long a backend must stay down before Discord hears about it. Most deployments and restarts are over sooner. */
 export const alertDelay = 5 * 60_000;
+/** Checks run every minute. After a longer gap, two failures don't show that a backend was down in between. */
+const longestCheckGap = 3 * 60_000;
 const timeout = 10_000;
+/** Discord refuses longer messages. */
+const messageLimit = 2000;
 
 export const backends = [
   ["AITranscribe production", "https://aitranscribe.adamekka.com/api/health"],
@@ -44,53 +48,73 @@ async function post(webhookURL, content) {
   throw new Error(`Discord did not take the alert (${status}). Check DISCORD_ALERT_WEBHOOK_URL.`);
 }
 
+/** What Discord still has to hear about an outage, or null. */
+function notice({ name, url, reason, since, lastFailureAt, endedAt, isAnnounced }, now) {
+  const minutes = (end) => Math.round((end - since) / 60_000);
+  if (endedAt) {
+    return isAnnounced
+      ? `**${name}** is back after ${minutes(endedAt)} minutes.`
+      : `**${name}** was down for ${minutes(endedAt)} minutes (${reason}) and is back.`;
+  }
+  if (isAnnounced || lastFailureAt - since < alertDelay) return null;
+  return `**${name}** has been down for ${minutes(now)} minutes (${reason}): <${url}>. Check the service and its Postgres in Railway.`;
+}
+
 /**
  * Checks every backend and posts to Discord once when one stays down and once when it is back. A message Discord didn't
  * take is sent again by the next check.
  *
- * @param storage A Durable Object's storage.
+ * @param storage A Durable Object's storage. Cloudflare holds a request back until earlier writes are saved, so a
+ *   message is never sent from a state that would be lost.
  */
 export async function checkBackends(storage, webhookURL, now) {
   const failures = await Promise.all(backends.map(([, url]) => failure(url)));
-  const outages = (await storage.get("outages")) ?? {};
-  const lines = [];
-  const minutes = (since) => Math.round((now - since) / 60_000);
+  const outages = (await storage.get("outages")) ?? [];
 
-  // The first message proves that alerts arrive, before anyone depends on them.
-  const isIntroduced = (await storage.get("isIntroduced")) ?? false;
-  if (!isIntroduced) {
-    lines.push(`Outage alerts are on for ${backends.length} backends. This message only shows that they arrive.`);
-  }
-
-  const next = {};
   backends.forEach(([name, url], index) => {
     const reason = failures[index];
-    const outage = outages[name];
-    if (reason) {
-      const since = outage?.since ?? now;
-      const isDue = now - since >= alertDelay;
-      if (isDue && !outage?.isAnnounced) {
-        lines.push(`**${name}** has been down for ${minutes(since)} minutes (${reason}): <${url}>. Check the service and its Postgres in Railway.`);
-      }
-      next[name] = { since, isAnnounced: isDue };
-    } else if (outage?.isAnnounced) {
-      lines.push(`**${name}** is back after ${minutes(outage.since)} minutes.`);
+    const outage = outages.find((outage) => outage.name === name && !outage.endedAt);
+    if (!reason) {
+      if (outage) outage.endedAt = now;
+    } else if (!outage) {
+      outages.push({ name, url, reason, since: now, lastFailureAt: now, endedAt: null, isAnnounced: false });
+    } else {
+      // Nobody knows what happened while checks were missing, so an outage nobody heard about starts over.
+      if (!outage.isAnnounced && now - outage.lastFailureAt > longestCheckGap) outage.since = now;
+      Object.assign(outage, { reason, lastFailureAt: now });
     }
   });
+  // A short outage that ended needs no message.
+  let current = outages.filter(({ since, lastFailureAt, endedAt, isAnnounced }) =>
+    !endedAt || isAnnounced || lastFailureAt - since >= alertDelay);
+  await storage.put({ outages: current, checkedAt: now });
+
+  const lines = [];
+  // The first message proves that alerts arrive, before anyone depends on them.
+  if (!(await storage.get("isIntroduced"))) {
+    lines.push(`Outage alerts are on for ${backends.length} backends. This message only shows that they arrive.`);
+  }
+  const reported = new Set();
+  for (const outage of current) {
+    const line = notice(outage, now);
+    // The next check sends what doesn't fit.
+    if (line && [...lines, line].join("\n").length <= messageLimit) {
+      lines.push(line);
+      reported.add(outage);
+    }
+  }
 
   if (lines.length > 0) {
     try {
       await post(webhookURL, lines.join("\n"));
     } catch (error) {
-      // Keep what operators know, but remember since when each new outage lasts.
-      const unannounced = Object.entries(next).map(([name, { since }]) =>
-        [name, { since, isAnnounced: outages[name]?.isAnnounced ?? false }]);
-      const unreported = Object.entries(outages).filter(([name, { isAnnounced }]) => isAnnounced && !next[name]);
-      await storage.put({ outages: Object.fromEntries([...unannounced, ...unreported]), checkedAt: now, isDelivering: false });
+      await storage.put({ isDelivering: false });
       throw error;
     }
   }
-  await storage.put({ outages: next, checkedAt: now, isDelivering: true, isIntroduced: true });
+  current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
+  for (const outage of reported) outage.isAnnounced = true;
+  await storage.put({ outages: current, isDelivering: true, isIntroduced: true });
 }
 
 /** Whether the last check ran recently and Discord took its messages. */

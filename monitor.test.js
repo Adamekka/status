@@ -38,6 +38,13 @@ afterEach(() => {
 
 const check = (minutes) => checkBackends(storage, webhookURL, minutes * minute);
 
+/** Fails the backend's checks in every minute from `first` to `last`. */
+async function fail(first, last) {
+  answers[url] = 500;
+  for (let minutes = first; minutes <= last; minutes += 1) await check(minutes);
+  answers = {};
+}
+
 /** Runs the first check, which announces the alerts. */
 async function start() {
   await check(0);
@@ -79,36 +86,88 @@ test("a short outage is never announced and doesn't count towards the next one",
 test("every backend going down is one message", async () => {
   await start();
   answers = Object.fromEntries(backends.map(([, target]) => [target, "timeout"]));
-  await check(1);
-  await check(1 + alertDelay / minute);
+  for (let minutes = 1; minutes <= 6; minutes += 1) await check(minutes);
   assert.equal(messages.length, 1);
   assert.equal(messages[0].match(/no answer/g).length, backends.length);
 });
 
 test("an alert Discord didn't take is sent again", async () => {
   await start();
+  await fail(1, 5);
   answers[url] = 500;
-  await check(1);
   discordStatus = 404;
   await assert.rejects(check(6), (error) => /HTTP 404/.test(error.message) && !error.message.includes("secret-token"));
   assert.equal(await isAlerting(storage, 6 * minute), false);
   discordStatus = 200;
   await check(7);
   assert.equal(messages.length, 2);
-  assert.match(messages[1], /down for 6 minutes/);
+  assert.match(messages[1], /has been down for 6 minutes/);
+  assert.equal(await isAlerting(storage, 8 * minute), true);
 
   answers = {};
   discordStatus = 500;
   await assert.rejects(check(8));
-  // It goes down again before Discord took the end, so nobody needs to hear about either.
+  // A new, short outage changes nothing about the one that ended.
   answers[url] = 500;
-  await check(9);
+  await assert.rejects(check(9));
   answers = {};
   discordStatus = 200;
   await check(10);
-  assert.equal(messages.length, 4);
-  assert.match(messages[3], /is back after 9 minutes/);
-  assert.equal(await isAlerting(storage, 11 * minute), true);
+  await check(11);
+  assert.deepEqual(messages.slice(4), [`**${name}** is back after 7 minutes.`]);
+});
+
+test("an outage that ends before Discord took its alert is still reported", async () => {
+  await start();
+  await fail(1, 5);
+  answers[url] = 500;
+  discordStatus = 500;
+  await assert.rejects(check(6));
+  answers = {};
+  await assert.rejects(check(7));
+  assert.equal(await isAlerting(storage, 7 * minute), false);
+  discordStatus = 200;
+  await check(8);
+  await check(9);
+  assert.deepEqual(messages.slice(2), [`**${name}** was down for 6 minutes (HTTP 500) and is back.`]);
+  assert.equal(await isAlerting(storage, 9 * minute), true);
+});
+
+test("failures with missing checks in between aren't one outage", async () => {
+  await start();
+  await fail(1, 2);
+  await fail(10, 14);
+  assert.deepEqual(messages, []);
+  await fail(15, 15);
+  assert.match(messages[0], /has been down for 5 minutes/);
+});
+
+test("nothing is sent when the state can't be saved", async () => {
+  await start();
+  await fail(1, 5);
+  answers[url] = 500;
+  storage.put = async () => { throw new Error("storage failed"); };
+  await assert.rejects(check(6));
+  assert.deepEqual(messages, []);
+});
+
+test("more news than one message holds is split", async () => {
+  await start();
+  discordStatus = 500;
+  // Ends one outage after another while Discord takes nothing.
+  for (let outage = 0; outage < 40; outage += 1) {
+    answers[url] = 500;
+    for (let offset = 0; offset < 6; offset += 1) await check(outage * 7 + offset + 1).catch(() => {});
+    answers = {};
+    await check(outage * 7 + 7).catch(() => {});
+  }
+  messages.length = 0;
+  discordStatus = 200;
+  await check(300);
+  await check(301);
+  await check(302);
+  assert.equal(messages.length, 2);
+  assert.equal(messages.join("\n").match(/was down/g).length, 40);
 });
 
 test("alerts count as broken once checks stop", async () => {
