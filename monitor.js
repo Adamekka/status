@@ -5,6 +5,8 @@ const longestCheckGap = 3 * 60_000;
 const timeout = 10_000;
 /** Discord refuses longer messages. */
 const messageLimit = 2000;
+/** Another address could answer 200 without anyone ever seeing the alert. */
+const webhookPattern = /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
 export const backends = [
   ["AITranscribe production", "https://aitranscribe.adamekka.com/api/health"],
@@ -29,8 +31,13 @@ async function failure(url) {
 
 /** Posts the lines as one message. Without any, only asks Discord whether the webhook still exists. */
 async function post(webhookURL, lines) {
+  if (!webhookPattern.test(webhookURL)) {
+    // The value can be a secret from another place, so the error doesn't repeat it.
+    throw new Error("Outage alerts can't reach Discord. DISCORD_ALERT_WEBHOOK_URL isn't a Discord webhook URL.");
+  }
   const url = new URL(webhookURL);
-  const options = { signal: AbortSignal.timeout(timeout) };
+  // Following a redirect turns the POST into a GET, which succeeds without posting anything.
+  const options = { signal: AbortSignal.timeout(timeout), redirect: "manual" };
   if (lines.length > 0) {
     // Without it, Discord can accept a message it then doesn't save.
     url.searchParams.set("wait", "true");

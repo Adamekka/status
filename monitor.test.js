@@ -214,3 +214,35 @@ test("alerts count as broken once checks stop", async () => {
   assert.equal(await isAlerting(storage, alertDelay - 1), true);
   assert.equal(await isAlerting(storage, alertDelay), false);
 });
+
+test("only a Discord webhook counts, and its value stays out of the error", async () => {
+  for (const wrongURL of [
+    "secret-token",
+    "https://example.com/api/webhooks/1/secret-token",
+    "http://discord.com/api/webhooks/1/secret-token",
+    "https://discord.com/channels/1/secret-token",
+    `${webhookURL}?thread_id=2`,
+  ]) {
+    let isAsked = false;
+    globalThis.fetch = async (target) => {
+      isAsked ||= String(target).includes("secret-token");
+      return new Response(null, { status: 200 });
+    };
+    await assert.rejects(checkBackends(storage, wrongURL, 0), (error) =>
+      /isn't a Discord webhook URL/.test(error.message) && !error.message.includes("secret-token"));
+    assert.equal(isAsked, false);
+    assert.equal(await isAlerting(storage, 0), false);
+  }
+});
+
+test("a redirect isn't a delivery", async () => {
+  const redirects = [];
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (target, options) => {
+    if (String(target).startsWith(webhookURL)) redirects.push(options.redirect);
+    return answer(target, options);
+  };
+  discordStatus = 302;
+  await assert.rejects(check(0), /HTTP 302/);
+  assert.deepEqual(redirects, ["manual"]);
+});
