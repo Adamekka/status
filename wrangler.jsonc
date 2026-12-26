@@ -4,8 +4,8 @@
   "compatibility_date": "2026-07-24",
   // Checks the backends every minute.
   "triggers": { "crons": ["* * * * *"] },
-  // The deployment fails until this secret is set.
-  "secrets": { "required": ["DISCORD_ALERT_WEBHOOK_URL"] },
+  // The deployment fails until these secrets are set.
+  "secrets": { "required": ["CLOUDFLARE_DNS_TOKEN_ADAMEKKA", "CLOUDFLARE_DNS_TOKEN_RIVIACORP", "DISCORD_ALERT_WEBHOOK_URL"] },
   "durable_objects": { "bindings": [{ "name": "HEALTH_MONITOR", "class_name": "HealthMonitor" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HealthMonitor"] }]
 }

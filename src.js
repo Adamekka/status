@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { checkBackends, isAlerting } from "./monitor.js";
+import { checkBackends, readStatus } from "./monitor.js";
 
 const environments = [
   ["Production", "https://aitranscribe.adamekka.com/api/"],
@@ -7,14 +7,22 @@ const environments = [
 ];
 const checks = [["health", "Readiness"], ["live", "Liveness"]];
 
-/** Keeps which outages Discord knows about. A Worker has no memory between checks. */
+/** Keeps the backends, their history and which outages Discord knows about. A Worker has no memory between checks. */
 export class HealthMonitor extends DurableObject {
+  running = null;
+
+  /** A slow check can still run when the next one is due. Two at once would post the same news twice. */
   async check() {
-    await checkBackends(this.ctx.storage, this.env.DISCORD_ALERT_WEBHOOK_URL, Date.now());
+    this.running ??= checkBackends(this.ctx.storage, {
+      webhookURL: this.env.DISCORD_ALERT_WEBHOOK_URL,
+      // Found by name, so another Cloudflare account needs only its secret.
+      dnsTokens: Object.entries(this.env).filter(([name]) => name.startsWith("CLOUDFLARE_DNS_TOKEN_")),
+    }, Date.now()).finally(() => { this.running = null; });
+    await this.running;
   }
 
-  async isAlerting() {
-    return isAlerting(this.ctx.storage, Date.now());
+  async status() {
+    return readStatus(this.ctx.storage, Date.now());
   }
 }
 
@@ -28,7 +36,7 @@ export default {
 
   async fetch(_, env) {
     // Discord can't say that its own alerts stopped, so the page does.
-    const alerting = await monitor(env).isAlerting().catch(() => false);
+    const alerting = await monitor(env).status().then(({ isAlerting }) => isAlerting, () => false);
     const results = await Promise.all(environments.flatMap(([, base]) =>
       checks.map(async ([path]) => {
         try {
