@@ -22,7 +22,8 @@ export const backends = [
 /** Returns why the backend is down, or null when it is healthy. */
 async function failure(url) {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+    // Following a redirect could end at a login or maintenance page that answers 200.
+    const response = await fetch(url, { signal: AbortSignal.timeout(timeout), redirect: "manual" });
     return response.ok ? null : `HTTP ${response.status}`;
   } catch {
     return "no answer";

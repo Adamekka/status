@@ -32,7 +32,8 @@ export default {
     const results = await Promise.all(environments.flatMap(([, base]) =>
       checks.map(async ([path]) => {
         try {
-          return (await fetch(base + path, { signal: AbortSignal.timeout(5000) })).ok;
+          // Following a redirect could end at a login or maintenance page that answers 200.
+          return (await fetch(base + path, { signal: AbortSignal.timeout(5000), redirect: "manual" })).ok;
         } catch {
           return false;
         }

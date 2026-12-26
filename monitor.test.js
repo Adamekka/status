@@ -248,6 +248,20 @@ test("only a Discord webhook counts, and its value stays out of the error", asyn
   }
 });
 
+test("a backend that redirects is down", async () => {
+  await start();
+  const redirects = [];
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (target, options) => {
+    if (target === url) redirects.push(options.redirect);
+    return answer(target, options);
+  };
+  answers[url] = 302;
+  for (let minutes = 1; minutes <= 6; minutes += 1) await check(minutes);
+  assert.match(messages[0], /has been down for 5 minutes \(HTTP 302\)/);
+  assert.deepEqual(new Set(redirects), new Set(["manual"]));
+});
+
 test("a redirect isn't a delivery", async () => {
   const redirects = [];
   const answer = globalThis.fetch;
