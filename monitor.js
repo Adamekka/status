@@ -115,16 +115,17 @@ export async function checkBackends(storage, webhookURL, now) {
     !endedAt || isAnnounced || lastFailureAt - since >= alertDelay);
   await storage.put({ outages: current });
 
-  const webhook = await fingerprint(webhookURL);
-  const refusal = await storage.get("refusal");
-  const wasRefused = refusal?.webhook === webhook;
-  if (wasRefused && now - refusal.at < refusalPause) {
+  // What happened with another webhook says nothing about this one.
+  const id = await fingerprint(webhookURL);
+  const saved = await storage.get("webhook");
+  const webhook = saved?.id === id ? saved : { id, isProven: false, refusedAt: null, reachedAt: null };
+  if (webhook.refusedAt !== null && now - webhook.refusedAt < refusalPause) {
     throw new Error("Discord refused DISCORD_ALERT_WEBHOOK_URL, so it is asked only once an hour. Set the URL of a new webhook.");
   }
 
   const lines = [];
   // The first message through a webhook proves that alerts arrive, before anyone depends on them.
-  if ((await storage.get("provenWebhook")) !== webhook) {
+  if (!webhook.isProven) {
     lines.push(`Outage alerts are on for ${backends.length} backends. This message only shows that they arrive.`);
   }
   const reported = new Set();
@@ -141,17 +142,17 @@ export async function checkBackends(storage, webhookURL, now) {
     await post(webhookURL, lines);
   } catch (error) {
     // A timeout or an outage of Discord doesn't take its refusal back.
-    const isRefused = error.isRefusal || wasRefused;
-    await storage.put({ reachedDiscordAt: null, refusal: isRefused ? { webhook, at: now } : null });
+    const isRefused = error.isRefusal || webhook.refusedAt !== null;
+    await storage.put({ webhook: { ...webhook, refusedAt: isRefused ? now : null, reachedAt: null } });
     throw error;
   }
   current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
   for (const outage of reported) outage.isAnnounced = true;
-  await storage.put({ outages: current, reachedDiscordAt: now, refusal: null, provenWebhook: webhook });
+  await storage.put({ outages: current, webhook: { id, isProven: true, refusedAt: null, reachedAt: now } });
 }
 
 /** Whether the last finished check ran recently and reached Discord. */
 export async function isAlerting(storage, now) {
-  const reachedDiscordAt = (await storage.get("reachedDiscordAt")) ?? null;
-  return reachedDiscordAt !== null && now - reachedDiscordAt < alertDelay;
+  const reachedAt = (await storage.get("webhook"))?.reachedAt ?? null;
+  return reachedAt !== null && now - reachedAt < alertDelay;
 }

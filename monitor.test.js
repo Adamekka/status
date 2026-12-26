@@ -228,11 +228,13 @@ test("a changed webhook proves again that alerts arrive", async () => {
   await assert.rejects(checkBackends(storage, changedURL, minute));
   assert.equal(await isAlerting(storage, minute), false);
   discordStatus = 200;
-  await checkBackends(storage, changedURL, 2 * minute);
+  // Going back to the first webhook needs a new proof too.
+  await check(2);
   await checkBackends(storage, changedURL, 3 * minute);
-  assert.equal(messages.length, 2);
-  assert.match(messages[1], /^Outage alerts are on/);
-  assert.equal(await isAlerting(storage, 3 * minute), true);
+  await checkBackends(storage, changedURL, 4 * minute);
+  assert.equal(messages.length, 3);
+  for (const message of messages) assert.match(message, /^Outage alerts are on/);
+  assert.equal(await isAlerting(storage, 4 * minute), true);
 });
 
 test("alerts count as broken once checks stop", async () => {
