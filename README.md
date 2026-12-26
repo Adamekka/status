@@ -12,7 +12,7 @@ A Cloudflare Worker with two jobs:
 3. Run `npx wrangler deploy`.
 4. Discord shows "Outage alerts are on". After the first deployment, Cloudflare can take 15 minutes to start the checks. If the message doesn't arrive by then, the page lists outage alerts as down, and the Worker's cron events in Cloudflare show why.
 
-To change the webhook, repeat steps 1 and 2. The new channel then gets the same message within two minutes.
+To change the webhook, repeat steps 1 and 2. The new channel then gets the same message within a few minutes. Until it does, the page can still show the state of the old webhook.
 
 ## Test
 

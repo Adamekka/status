@@ -117,8 +117,9 @@ export async function checkBackends(storage, webhookURL, now) {
 
   const webhook = await fingerprint(webhookURL);
   const refusal = await storage.get("refusal");
-  if (refusal?.webhook === webhook && now - refusal.at < refusalPause) {
-    throw new Error("Discord refused DISCORD_ALERT_WEBHOOK_URL within the last hour. Set the URL of a new webhook.");
+  const wasRefused = refusal?.webhook === webhook;
+  if (wasRefused && now - refusal.at < refusalPause) {
+    throw new Error("Discord refused DISCORD_ALERT_WEBHOOK_URL, so it is asked only once an hour. Set the URL of a new webhook.");
   }
 
   const lines = [];
@@ -139,7 +140,9 @@ export async function checkBackends(storage, webhookURL, now) {
   try {
     await post(webhookURL, lines);
   } catch (error) {
-    await storage.put({ reachedDiscordAt: null, refusal: error.isRefusal ? { webhook, at: now } : null });
+    // A timeout or an outage of Discord doesn't take its refusal back.
+    const isRefused = error.isRefusal || wasRefused;
+    await storage.put({ reachedDiscordAt: null, refusal: isRefused ? { webhook, at: now } : null });
     throw error;
   }
   current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
