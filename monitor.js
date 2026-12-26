@@ -5,6 +5,12 @@ const longestCheckGap = 3 * 60_000;
 const timeout = 10_000;
 /** Discord refuses longer messages. */
 const messageLimit = 2000;
+/** Discord can block clients that don't identify themselves in this format. It doesn't check the address. */
+const userAgent = "DiscordBot (https://discord.com, 1.0)";
+/** Discord's codes for a deleted webhook and for a wrong token. */
+const refusalCodes = [10015, 50027];
+/** Discord blocks clients that keep using a deleted webhook. */
+const refusalPause = 60 * 60_000;
 /** Another address could answer 200 without anyone ever seeing the alert. */
 const webhookPattern = /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
@@ -38,24 +44,27 @@ async function post(webhookURL, lines) {
   }
   const url = new URL(webhookURL);
   // Following a redirect turns the POST into a GET, which succeeds without posting anything.
-  const options = { signal: AbortSignal.timeout(timeout), redirect: "manual" };
+  const options = { signal: AbortSignal.timeout(timeout), redirect: "manual", headers: { "user-agent": userAgent } };
   if (lines.length > 0) {
     // Without it, Discord can accept a message it then doesn't save.
     url.searchParams.set("wait", "true");
     options.method = "POST";
-    options.headers = { "content-type": "application/json" };
+    options.headers["content-type"] = "application/json";
     options.body = JSON.stringify({ content: lines.join("\n"), allowed_mentions: { parse: [] } });
   }
-  let status;
+  let status, code;
   try {
     const response = await fetch(url, options);
     if (response.ok) return;
     status = `HTTP ${response.status}`;
+    code = (await response.json().catch(() => null))?.code;
   } catch {
     // The error can contain the webhook URL, which is a secret.
     status = "no answer";
   }
-  throw new Error(`Outage alerts can't reach Discord (${status}). Check DISCORD_ALERT_WEBHOOK_URL.`);
+  const error = new Error(`Outage alerts can't reach Discord (${status}). Check DISCORD_ALERT_WEBHOOK_URL.`);
+  error.isRefusal = refusalCodes.includes(code);
+  throw error;
 }
 
 /** Identifies the webhook without storing its secret. */
@@ -106,9 +115,14 @@ export async function checkBackends(storage, webhookURL, now) {
     !endedAt || isAnnounced || lastFailureAt - since >= alertDelay);
   await storage.put({ outages: current });
 
+  const webhook = await fingerprint(webhookURL);
+  const refusal = await storage.get("refusal");
+  if (refusal?.webhook === webhook && now - refusal.at < refusalPause) {
+    throw new Error("Discord refused DISCORD_ALERT_WEBHOOK_URL within the last hour. Set the URL of a new webhook.");
+  }
+
   const lines = [];
   // The first message through a webhook proves that alerts arrive, before anyone depends on them.
-  const webhook = await fingerprint(webhookURL);
   if ((await storage.get("provenWebhook")) !== webhook) {
     lines.push(`Outage alerts are on for ${backends.length} backends. This message only shows that they arrive.`);
   }
@@ -125,12 +139,12 @@ export async function checkBackends(storage, webhookURL, now) {
   try {
     await post(webhookURL, lines);
   } catch (error) {
-    await storage.put({ reachedDiscordAt: null });
+    await storage.put({ reachedDiscordAt: null, refusal: error.isRefusal ? { webhook, at: now } : null });
     throw error;
   }
   current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
   for (const outage of reported) outage.isAnnounced = true;
-  await storage.put({ outages: current, reachedDiscordAt: now, provenWebhook: webhook });
+  await storage.put({ outages: current, reachedDiscordAt: now, refusal: null, provenWebhook: webhook });
 }
 
 /** Whether the last finished check ran recently and reached Discord. */

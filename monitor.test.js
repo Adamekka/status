@@ -163,6 +163,29 @@ test("a webhook deleted while nothing is down counts as broken", async () => {
   assert.deepEqual(messages, []);
 });
 
+test("a webhook Discord refused is asked once an hour until it changes", async () => {
+  await start();
+  const asked = [];
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (target, options) => {
+    if (!String(target).startsWith("https://discord.com/")) return answer(target, options);
+    assert.match(options.headers["user-agent"], /^DiscordBot \(https:/);
+    asked.push(String(target));
+    if (String(target).startsWith(webhookURL)) return Response.json({ code: 10015 }, { status: 404 });
+    messages.push(JSON.parse(options.body).content);
+    return new Response(null, { status: 200 });
+  };
+  answers[url] = 500;
+  for (let minutes = 1; minutes <= 61; minutes += 1) {
+    await assert.rejects(check(minutes), /DISCORD_ALERT_WEBHOOK_URL/);
+    assert.equal(await isAlerting(storage, minutes * minute), false);
+  }
+  assert.equal(asked.length, 2);
+  await checkBackends(storage, "https://discord.com/api/webhooks/2/other-token", 62 * minute);
+  assert.match(messages.at(-1), /^Outage alerts are on[^]*has been down for 61 minutes/);
+  assert.equal(await isAlerting(storage, 62 * minute), true);
+});
+
 test("nothing is sent when the state can't be saved", async () => {
   await start();
   await fail(1, 5);
