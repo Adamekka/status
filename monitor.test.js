@@ -215,6 +215,19 @@ test("alerts count as broken once checks stop", async () => {
   assert.equal(await isAlerting(storage, alertDelay), false);
 });
 
+test("alerts stay broken until Discord answers again", async () => {
+  await start();
+  const answer = globalThis.fetch;
+  let isAlertingMeanwhile;
+  globalThis.fetch = async (target, options) => {
+    if (String(target).startsWith(webhookURL)) isAlertingMeanwhile = await isAlerting(storage, 10 * minute);
+    return answer(target, options);
+  };
+  await check(10);
+  assert.equal(isAlertingMeanwhile, false);
+  assert.equal(await isAlerting(storage, 10 * minute), true);
+});
+
 test("only a Discord webhook counts, and its value stays out of the error", async () => {
   for (const wrongURL of [
     "secret-token",

@@ -103,7 +103,7 @@ export async function checkBackends(storage, webhookURL, now) {
   // A short outage that ended needs no message.
   let current = outages.filter(({ since, lastFailureAt, endedAt, isAnnounced }) =>
     !endedAt || isAnnounced || lastFailureAt - since >= alertDelay);
-  await storage.put({ outages: current, checkedAt: now });
+  await storage.put({ outages: current });
 
   const lines = [];
   // The first message through a webhook proves that alerts arrive, before anyone depends on them.
@@ -124,16 +124,16 @@ export async function checkBackends(storage, webhookURL, now) {
   try {
     await post(webhookURL, lines);
   } catch (error) {
-    await storage.put({ isDelivering: false });
+    await storage.put({ reachedDiscordAt: null });
     throw error;
   }
   current = current.filter((outage) => !(reported.has(outage) && outage.endedAt));
   for (const outage of reported) outage.isAnnounced = true;
-  await storage.put({ outages: current, isDelivering: true, provenWebhook: webhook });
+  await storage.put({ outages: current, reachedDiscordAt: now, provenWebhook: webhook });
 }
 
-/** Whether the last check ran recently and reached Discord. */
+/** Whether the last finished check ran recently and reached Discord. */
 export async function isAlerting(storage, now) {
-  const [checkedAt, isDelivering] = await Promise.all([storage.get("checkedAt"), storage.get("isDelivering")]);
-  return isDelivering === true && now - checkedAt < alertDelay;
+  const reachedDiscordAt = (await storage.get("reachedDiscordAt")) ?? null;
+  return reachedDiscordAt !== null && now - reachedDiscordAt < alertDelay;
 }
