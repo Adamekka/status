@@ -2,7 +2,7 @@
 
 A Cloudflare Worker that finds every backend by itself and checks it every minute:
 
-- [The page](https://status.adamekka.com) says whether everything works. It shows each app's servers with their last 30 days, but no addresses or reasons, because anybody can open it. It shows the last check, so visitors cause no requests to the backends.
+- [The page](https://status.riviacorp.com) says whether everything works. It shows each app's servers with their last 30 days, but no addresses or reasons, because anybody can open it. It shows the last check, so visitors cause no requests to the backends.
 - When a backend stays down for five minutes, the Worker posts to Discord once, and once more when that backend is back. If Discord doesn't take a message, the next check sends it again. If Discord says that the webhook is gone, checks ask it only once an hour until the webhook changes, because Discord blocks clients that keep using a deleted one. Without news, a check only asks Discord whether the webhook still exists.
 
 ## Backends
@@ -22,6 +22,12 @@ A host such as `example-staging.adamekka.com` is the staging server of `example.
 The history starts when a backend first works, or with the very first check if the backend was already there. A day is red if the backend was down for at least five minutes at a time. Any other past day is empty if the backend was checked for less than half of it.
 
 ## Deploy
+
+The Cloudflare account that owns `riviacorp.com` runs the monitor and stores its history. Check that `npx wrangler whoami` lists the account in `wrangler.jsonc`. For routine updates, run `npx wrangler deploy`. Only the company Worker should run the schedule, so Discord receives one alert per outage.
+
+The `adamekka.com` zone redirects `status.adamekka.com` to `https://status.riviacorp.com` with HTTP 308, preserving the path and query string. Keep the old hostname proxied so Cloudflare can apply the rule.
+
+For a new installation, set up the secrets first. If your Cloudflare login can access both accounts, choose **All zones from an account** for each token and select just the account it should read.
 
 1. In Discord, create a webhook in the channel for alerts, under **Edit Channel > Integrations > Webhooks**, and copy its URL.
 2. Run `npx wrangler secret put DISCORD_ALERT_WEBHOOK_URL` and paste the URL.

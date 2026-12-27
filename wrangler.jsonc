@@ -1,5 +1,10 @@
 {
   "name": "status",
+  // Both accounts have a Worker named status. Only Rivia's runs the monitor.
+  "account_id": "6ffe4b704c2065db67678d58f3f719ec",
+  "routes": [{ "pattern": "status.riviacorp.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   "main": "src.js",
   "compatibility_date": "2026-07-24",
   // Checks the backends every minute.
